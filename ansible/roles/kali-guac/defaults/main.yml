@@ -1,0 +1,61 @@
+---
+# ============================================================================
+# kali-guac defaults
+# ----------------------------------------------------------------------------
+# This role runs ON the Guacamole server VM (the one that has the
+# ludus_guacamole_server role). It talks to the Guacamole REST API as the
+# built-in guacadmin account to:
+#   * create an admin user (jesse) that can see/manage everything, and
+#   * create one student user per Kali (kali1..kaliN), each granted READ on
+#     ONLY that student's Kali connection.
+#
+# The Kali connections themselves are created by the ludus_guacamole_client
+# role that runs on each Kali VM. This role only wires up users + permissions.
+# ============================================================================
+
+# guacadmin password — MUST match `guac_password` given to ludus_guacamole_server.
+guac_password: "doubleguacplease"
+
+# How to reach the Guacamole REST API. By default we target this VM's own
+# primary IP (so run kali-guac on the Guacamole server VM). All API calls are
+# delegated to the Ludus control node, and the cert is self-signed, so hitting
+# the IP directly with validate_certs=false is expected.
+kali_guac_server_ip: "{{ ansible_default_ipv4.address }}"
+guacamole_url: "https://{{ kali_guac_server_ip }}"
+
+# ----- Admin user ----------------------------------------------------------
+kali_guac_admin_username: "jesse"
+kali_guac_admin_password: "changme"
+# Force the admin to set a new password at first login (they asked to change it).
+kali_guac_admin_force_reset: true
+
+# ----- Connection group ----------------------------------------------------
+# All Kali connections are placed under this organizational group. The admin
+# and every student get READ on the group so it renders in their tree (students
+# still only see their own connection inside it).
+kali_guac_group_name: "Kali"
+
+# ----- Per-Kali student users ----------------------------------------------
+# Produces users kali1..kali{{ kali_guac_count }}, each with password
+# {{ kali_guac_password_prefix }}<n> (e.g. PCFGrayhatsTime7).
+kali_guac_count: 15
+kali_guac_username_prefix: "kali"
+kali_guac_password_prefix: "PCFGrayhatsTime"
+# Students keep their assigned password by default (don't force a reset).
+kali_guac_user_force_reset: false
+
+# ----- RDP (full desktop via xrdp) -----------------------------------------
+# In addition to the SSH connection, create an RDP connection per Kali (the full
+# Xfce desktop). Requires xrdp on each Kali — add the ludus_xrdp role to the Kali
+# VMs in the range config. RDP logs in as the same local Linux account as SSH.
+kali_guac_enable_rdp: true
+kali_guac_rdp_username: "{{ guac_ssh_username | default('kali') }}"
+kali_guac_rdp_password: "{{ guac_ssh_password | default('kali') }}"
+kali_guac_rdp_port: "3389"
+
+# ----- Wait-for-connections safety net -------------------------------------
+# kali-guac needs every Kali's connection to already exist in Guacamole before
+# it can grant permissions. With the depends_on wiring in the range config the
+# client roles have all finished first, so this is just a short safety net.
+kali_guac_wait_retries: 12
+kali_guac_wait_delay: 10

@@ -1,0 +1,44 @@
+---
+# Re-parent a single connection into kali_group_id, preserving its parameters.
+# Idempotent: skips the PUT when the connection already lives in the group.
+
+- name: Resolve id for connection "{{ conn_name }}"
+  ansible.builtin.set_fact:
+    reparent_conn_id: "{{ kali_guac_connections[conn_name] }}"
+
+- name: Get metadata for "{{ conn_name }}"
+  ansible.builtin.uri:
+    url: >-
+      {{ guacamole_url }}/api/session/data/{{ kali_guac_datasource }}/connections/{{ reparent_conn_id }}?token={{ kali_guac_token }}
+    method: GET
+    validate_certs: false
+    status_code: 200
+  register: reparent_meta
+  delegate_to: localhost
+
+- name: Get parameters for "{{ conn_name }}"
+  ansible.builtin.uri:
+    url: >-
+      {{ guacamole_url }}/api/session/data/{{ kali_guac_datasource }}/connections/{{ reparent_conn_id }}/parameters?token={{ kali_guac_token }}
+    method: GET
+    validate_certs: false
+    status_code: 200
+  register: reparent_params
+  delegate_to: localhost
+
+- name: Move "{{ conn_name }}" into the "{{ kali_guac_group_name }}" group
+  ansible.builtin.uri:
+    url: >-
+      {{ guacamole_url }}/api/session/data/{{ kali_guac_datasource }}/connections/{{ reparent_conn_id }}?token={{ kali_guac_token }}
+    method: PUT
+    validate_certs: false
+    body_format: json
+    body:
+      parentIdentifier: "{{ kali_group_id }}"
+      name: "{{ reparent_meta.json.name }}"
+      protocol: "{{ reparent_meta.json.protocol }}"
+      parameters: "{{ reparent_params.json }}"
+      attributes: "{{ reparent_meta.json.attributes | default({}) }}"
+    status_code: 204
+  when: reparent_meta.json.parentIdentifier != kali_group_id
+  delegate_to: localhost

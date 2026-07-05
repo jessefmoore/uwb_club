@@ -1,0 +1,47 @@
+ludus:
+  # Guacamole server — also runs kali-guac (last) to create users + permissions.
+  - vm_name: "{{ range_id }}-guac"
+    hostname: "{{ range_id }}-guac"
+    template: debian-12-x64-server-template
+    vlan: 10
+    ip_last_octet: 50
+    ram_gb: 8
+    cpus: 4
+    linux: true
+    roles:
+      - ludus_guacamole_server
+      - kali-guac
+    role_vars:
+      guac_password: guacpassword
+      kali_guac_count: 2
+
+  # Two Kali clients — each registers its own SSH connection in Guacamole.
+  - vm_name: "{{ range_id }}-kali1"
+    hostname: "{{ range_id }}-kali1"
+    template: kali-x64-desktop-template
+    vlan: 10
+    ip_last_octet: 101
+    ram_gb: 4
+    cpus: 2
+    linux: true
+    roles:
+      - ludus_guacamole_client
+    role_vars:
+      guac_password: guacpassword
+      guac_ssh_username: kali
+      guac_ssh_password: kali
+
+  - vm_name: "{{ range_id }}-kali2"
+    hostname: "{{ range_id }}-kali2"
+    template: kali-x64-desktop-template
+    vlan: 10
+    ip_last_octet: 102
+    ram_gb: 4
+    cpus: 2
+    linux: true
+    roles:
+      - ludus_guacamole_client
+    role_vars:
+      guac_password: guacpassword
+      guac_ssh_username: kali
+      guac_ssh_password: kali

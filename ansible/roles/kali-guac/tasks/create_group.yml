@@ -1,0 +1,55 @@
+---
+# Create the "Kali" organizational connection group (if missing) and move every
+# Kali connection into it. Sets kali_group_id for later permission grants.
+
+- name: List existing Guacamole connection groups
+  ansible.builtin.uri:
+    url: >-
+      {{ guacamole_url }}/api/session/data/{{ kali_guac_datasource }}/connectionGroups?token={{ kali_guac_token }}
+    method: GET
+    validate_certs: false
+    status_code: 200
+  register: kali_guac_groups
+  delegate_to: localhost
+
+- name: Find the id of an existing "{{ kali_guac_group_name }}" group
+  ansible.builtin.set_fact:
+    kali_group_id: >-
+      {{ (kali_guac_groups.json | dict2items | map(attribute='value')
+          | selectattr('name', 'equalto', kali_guac_group_name)
+          | map(attribute='identifier') | list | first) | default('', true) }}
+
+- name: Create the "{{ kali_guac_group_name }}" connection group
+  ansible.builtin.uri:
+    url: >-
+      {{ guacamole_url }}/api/session/data/{{ kali_guac_datasource }}/connectionGroups?token={{ kali_guac_token }}
+    method: POST
+    validate_certs: false
+    body_format: json
+    body:
+      parentIdentifier: "ROOT"
+      name: "{{ kali_guac_group_name }}"
+      type: "ORGANIZATIONAL"
+      attributes: {}
+    status_code: 200
+  register: kali_group_create
+  when: kali_group_id | length == 0
+  delegate_to: localhost
+
+- name: Capture the new group id
+  ansible.builtin.set_fact:
+    kali_group_id: "{{ kali_group_create.json.identifier }}"
+  when: kali_group_id | length == 0
+
+- name: Determine which connections are Kali connections
+  ansible.builtin.set_fact:
+    kali_conn_names: >-
+      {{ kali_guac_connections.keys() | list
+         | select('match', '.*' ~ kali_guac_username_prefix ~ '[-_]?[0-9]+$')
+         | list }}
+
+- name: Move each Kali connection into the "{{ kali_guac_group_name }}" group
+  ansible.builtin.include_tasks: reparent_connection.yml
+  loop: "{{ kali_conn_names }}"
+  loop_control:
+    loop_var: conn_name

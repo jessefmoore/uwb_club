@@ -1,0 +1,142 @@
+---
+# Called once per Kali index (kali_index = 1..kali_guac_count).
+# Creates user "kali<n>" with password "<password_prefix><n>" and grants it
+# READ on ONLY the Guacamole connection belonging to that Kali.
+
+- name: Compute names for Kali #{{ kali_index }}
+  ansible.builtin.set_fact:
+    kali_username: "{{ kali_guac_username_prefix }}{{ kali_index }}"
+    kali_password: "{{ kali_guac_password_prefix }}{{ kali_index }}"
+    # The connection name is the Kali VM's hostname (e.g. "JM-kali7" or
+    # "gh01-kali-7"), so match on the trailing number. "[-_]?" tolerates a
+    # separator, "0*" tolerates zero-padding, and the "$" anchor keeps kali1
+    # from also matching kali11.
+    kali_conn_matches: >-
+      {{ kali_guac_connections.keys() | list
+         | select('match', '.*' ~ kali_guac_username_prefix ~ '[-_]?0*' ~ kali_index ~ '$')
+         | list }}
+
+- name: Fail if no Guacamole connection matches Kali #{{ kali_index }}
+  ansible.builtin.fail:
+    msg: >-
+      No Guacamole connection matches {{ kali_username }}.
+      Known connections: {{ kali_guac_connections.keys() | list }}
+  when: kali_conn_matches | length == 0
+
+- name: Resolve the connection identifier for {{ kali_username }}
+  ansible.builtin.set_fact:
+    kali_conn_name: "{{ kali_conn_matches[0] }}"
+    kali_conn_id: "{{ kali_guac_connections[kali_conn_matches[0]] }}"
+
+- name: Create Guacamole user {{ kali_username }}
+  ansible.builtin.uri:
+    url: >-
+      {{ guacamole_url }}/api/session/data/{{ kali_guac_datasource }}/users?token={{ kali_guac_token }}
+    method: POST
+    validate_certs: false
+    body_format: json
+    body:
+      username: "{{ kali_username }}"
+      password: "{{ kali_password }}"
+      attributes:
+        expired: "{{ 'true' if (kali_guac_user_force_reset | bool) else 'false' }}"
+    status_code: 200
+  when: kali_username not in kali_guac_existing_users
+  delegate_to: localhost
+
+- name: Grant {{ kali_username }} READ on connection "{{ kali_conn_name }}"
+  ansible.builtin.uri:
+    url: >-
+      {{ guacamole_url }}/api/session/data/{{ kali_guac_datasource }}/users/{{ kali_username }}/permissions?token={{ kali_guac_token }}
+    method: PATCH
+    validate_certs: false
+    body_format: json
+    body:
+      - op: add
+        path: "/connectionPermissions/{{ kali_conn_id }}"
+        value: READ
+    status_code: 204
+  delegate_to: localhost
+
+- name: Grant {{ kali_username }} READ on the "{{ kali_guac_group_name }}" group (so it renders in their tree)
+  ansible.builtin.uri:
+    url: >-
+      {{ guacamole_url }}/api/session/data/{{ kali_guac_datasource }}/users/{{ kali_username }}/permissions?token={{ kali_guac_token }}
+    method: PATCH
+    validate_certs: false
+    body_format: json
+    body:
+      - op: add
+        path: "/connectionGroupPermissions/{{ kali_group_id }}"
+        value: READ
+    status_code: 204
+  when: kali_group_id | default('') | length > 0
+  delegate_to: localhost
+
+# ----- RDP connection (full Xfce desktop via xrdp) -------------------------
+- name: Get the host IP for {{ kali_username }} from its SSH connection
+  ansible.builtin.uri:
+    url: >-
+      {{ guacamole_url }}/api/session/data/{{ kali_guac_datasource }}/connections/{{ kali_conn_id }}/parameters?token={{ kali_guac_token }}
+    method: GET
+    validate_certs: false
+    status_code: 200
+  register: kali_ssh_params
+  when: kali_guac_enable_rdp | bool
+  delegate_to: localhost
+
+- name: Compute RDP connection name + any existing id for {{ kali_username }}
+  ansible.builtin.set_fact:
+    kali_rdp_name: "{{ kali_conn_name }} (RDP)"
+    kali_rdp_existing_id: "{{ kali_guac_connections[kali_conn_name ~ ' (RDP)'] | default('', true) }}"
+  when: kali_guac_enable_rdp | bool
+
+- name: Create RDP connection "{{ kali_rdp_name }}" in the "{{ kali_guac_group_name }}" group
+  ansible.builtin.uri:
+    url: >-
+      {{ guacamole_url }}/api/session/data/{{ kali_guac_datasource }}/connections?token={{ kali_guac_token }}
+    method: POST
+    validate_certs: false
+    body_format: json
+    body:
+      parentIdentifier: "{{ kali_group_id | default('ROOT', true) }}"
+      name: "{{ kali_rdp_name }}"
+      protocol: "rdp"
+      parameters:
+        hostname: "{{ kali_ssh_params.json.hostname }}"
+        port: "{{ kali_guac_rdp_port }}"
+        username: "{{ kali_guac_rdp_username }}"
+        password: "{{ kali_guac_rdp_password }}"
+        security: "any"
+        ignore-cert: "true"
+        resize-method: "display-update"
+        enable-wallpaper: "true"
+      attributes: {}
+    status_code: 200
+  register: kali_rdp_create
+  when:
+    - kali_guac_enable_rdp | bool
+    - kali_rdp_existing_id | length == 0
+  delegate_to: localhost
+
+- name: Resolve the RDP connection id for {{ kali_username }}
+  ansible.builtin.set_fact:
+    kali_rdp_id: >-
+      {{ kali_rdp_existing_id if (kali_rdp_existing_id | length > 0)
+         else kali_rdp_create.json.identifier }}
+  when: kali_guac_enable_rdp | bool
+
+- name: Grant {{ kali_username }} READ on RDP connection "{{ kali_rdp_name }}"
+  ansible.builtin.uri:
+    url: >-
+      {{ guacamole_url }}/api/session/data/{{ kali_guac_datasource }}/users/{{ kali_username }}/permissions?token={{ kali_guac_token }}
+    method: PATCH
+    validate_certs: false
+    body_format: json
+    body:
+      - op: add
+        path: "/connectionPermissions/{{ kali_rdp_id }}"
+        value: READ
+    status_code: 204
+  when: kali_guac_enable_rdp | bool
+  delegate_to: localhost

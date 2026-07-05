@@ -1,0 +1,20 @@
+---
+dependencies: []
+
+galaxy_info:
+  author: Jesse Moore
+  description: >-
+    Creates Apache Guacamole users and per-connection permissions for a fleet of
+    Kali VMs registered by the Bad Sector Labs ludus_guacamole_client role.
+    Adds one admin user and one scoped student user (kaliN) per Kali connection.
+  license: MIT
+  min_ansible_version: "2.14"
+  role_name: kali_guac
+  platforms:
+    - name: Debian
+      versions:
+        - bookworm
+  galaxy_tags:
+    - guacamole
+    - ludus
+    - kali

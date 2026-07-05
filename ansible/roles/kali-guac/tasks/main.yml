@@ -1,0 +1,80 @@
+---
+# ============================================================================
+# kali-guac — entry point
+# All Guacamole REST calls run from the Ludus control node (delegate_to:
+# localhost), exactly like the ludus_guacamole_client role, targeting the
+# Guacamole server over HTTPS with a self-signed cert.
+# ============================================================================
+
+- name: Gather facts (needed for the default Guacamole server IP)
+  ansible.builtin.setup:
+
+- name: Authenticate to Guacamole as guacadmin
+  ansible.builtin.uri:
+    url: "{{ guacamole_url }}/api/tokens"
+    method: POST
+    validate_certs: false
+    body_format: form-urlencoded
+    body:
+      username: "guacadmin"
+      password: "{{ guac_password }}"
+    status_code: 200
+  register: kali_guac_auth
+  delegate_to: localhost
+
+- name: Persist the Guacamole session token and datasource
+  ansible.builtin.set_fact:
+    kali_guac_token: "{{ kali_guac_auth.json.authToken }}"
+    kali_guac_datasource: "{{ kali_guac_auth.json.dataSource }}"
+
+- name: Wait until all {{ kali_guac_count }} Kali connections are registered
+  ansible.builtin.uri:
+    url: >-
+      {{ guacamole_url }}/api/session/data/{{ kali_guac_datasource }}/connections?token={{ kali_guac_token }}
+    method: GET
+    validate_certs: false
+    status_code: 200
+  register: kali_guac_conn_probe
+  delegate_to: localhost
+  retries: "{{ kali_guac_wait_retries | int }}"
+  delay: "{{ kali_guac_wait_delay | int }}"
+  until: >-
+    (kali_guac_conn_probe.json | dict2items
+      | map(attribute='value.name')
+      | select('match', '.*' ~ kali_guac_username_prefix ~ '[-_]?[0-9]+$')
+      | list | length) >= (kali_guac_count | int)
+
+- name: Build a Guacamole connection-name -> identifier map
+  ansible.builtin.set_fact:
+    kali_guac_connections: >-
+      {{ kali_guac_connections | default({})
+         | combine({ item.value.name: item.value.identifier }) }}
+  loop: "{{ kali_guac_conn_probe.json | dict2items }}"
+  loop_control:
+    label: "{{ item.value.name }}"
+
+- name: List existing Guacamole users (for idempotency)
+  ansible.builtin.uri:
+    url: >-
+      {{ guacamole_url }}/api/session/data/{{ kali_guac_datasource }}/users?token={{ kali_guac_token }}
+    method: GET
+    validate_certs: false
+    status_code: 200
+  register: kali_guac_users_raw
+  delegate_to: localhost
+
+- name: Record the set of usernames that already exist
+  ansible.builtin.set_fact:
+    kali_guac_existing_users: "{{ kali_guac_users_raw.json.keys() | list }}"
+
+- name: Create the "{{ kali_guac_group_name }}" connection group and move Kali connections into it
+  ansible.builtin.include_tasks: create_group.yml
+
+- name: Create the Guacamole admin user
+  ansible.builtin.include_tasks: create_admin.yml
+
+- name: Create per-Kali student users and connection permissions
+  ansible.builtin.include_tasks: create_kali_user.yml
+  loop: "{{ range(1, (kali_guac_count | int) + 1) | list }}"
+  loop_control:
+    loop_var: kali_index

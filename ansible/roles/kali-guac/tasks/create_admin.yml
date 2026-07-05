@@ -1,0 +1,48 @@
+---
+# Create the Guacamole administrator (default: jesse / changme) and grant it
+# full ADMINISTER rights so it can see and manage every user and connection.
+
+- name: Create admin user {{ kali_guac_admin_username }}
+  ansible.builtin.uri:
+    url: >-
+      {{ guacamole_url }}/api/session/data/{{ kali_guac_datasource }}/users?token={{ kali_guac_token }}
+    method: POST
+    validate_certs: false
+    body_format: json
+    body:
+      username: "{{ kali_guac_admin_username }}"
+      password: "{{ kali_guac_admin_password }}"
+      attributes:
+        expired: "{{ 'true' if (kali_guac_admin_force_reset | bool) else 'false' }}"
+    status_code: 200
+  when: kali_guac_admin_username not in kali_guac_existing_users
+  delegate_to: localhost
+
+- name: Grant full administration rights to {{ kali_guac_admin_username }}
+  ansible.builtin.uri:
+    url: >-
+      {{ guacamole_url }}/api/session/data/{{ kali_guac_datasource }}/users/{{ kali_guac_admin_username }}/permissions?token={{ kali_guac_token }}
+    method: PATCH
+    validate_certs: false
+    body_format: json
+    body:
+      - op: add
+        path: /systemPermissions
+        value: ADMINISTER
+    status_code: 204
+  delegate_to: localhost
+
+- name: Grant {{ kali_guac_admin_username }} READ on the "{{ kali_guac_group_name }}" group
+  ansible.builtin.uri:
+    url: >-
+      {{ guacamole_url }}/api/session/data/{{ kali_guac_datasource }}/users/{{ kali_guac_admin_username }}/permissions?token={{ kali_guac_token }}
+    method: PATCH
+    validate_certs: false
+    body_format: json
+    body:
+      - op: add
+        path: "/connectionGroupPermissions/{{ kali_group_id }}"
+        value: READ
+    status_code: 204
+  when: kali_group_id | default('') | length > 0
+  delegate_to: localhost
