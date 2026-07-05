@@ -1,6 +1,6 @@
 # Ansible Role: kali-guac
 
-Wires up **per-user access** on top of a Bad Sector Labs Apache Guacamole
+Wires up **per-user access** on Apache Guacamole
 deployment. It does **not** install Guacamole and it does **not** create the
 connections — those are done by the `ludus_guacamole_server` and
 `ludus_guacamole_client` roles. `kali-guac` runs afterwards and, talking to the
