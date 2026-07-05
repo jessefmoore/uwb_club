@@ -12,7 +12,9 @@ ludus:
       - ludus_guacamole_server
       - kali-guac
     role_vars:
-      guac_password: guacpassword
+      guac_password: "CHANGE_THIS_PASSWORD"  # Change to a strong password
+      kali_guac_admin_password: "ADMIN_PASSWORD"  # Change to a strong password
+      kali_guac_password_prefix: "STUDENT_PREFIX"  # Change to a strong prefix
       kali_guac_count: 2
 
   # Two Kali clients — each registers its own SSH connection in Guacamole.
