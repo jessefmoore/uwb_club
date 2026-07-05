@@ -1,4 +1,4 @@
-# UWB CCDC Club - Infrastructure & Security Automation
+# UWB Club - Infrastructure & Security Automation
 
 Repository for UWB Cyber Defense Club infrastructure automation, lab environments, and security tool configurations.
 
