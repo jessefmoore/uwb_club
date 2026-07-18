@@ -1,0 +1,134 @@
+# On Debian VERSION="12 (bookworm)"
+# ansible --version  with ansible [core 2.16.6]
+# Add vars
+# cat vars.yml
+#_db_pass_: your_secure_password
+#_postgres_password_: your_secure_password
+#mailserver_hostname: "mail"
+#mailserver_domain: "pwnzone.labs"
+#
+# Add requirements.yml
+## requirements.yml
+#collections:
+#  - name: community.docker
+#    version: 3.4.0
+#
+# ansible-playbook -i "localhost," -c local mailserver.yml
+---
+- name: Deploy Docker Mailserver with Roundcube
+  hosts: all
+  become: true
+  vars_files:
+    - vars.yml
+  collections:
+    - ansible.builtin
+    - community.docker
+
+  tasks:
+
+    - name: Remove old Docker GPG key (docker.asc) if it exists
+      ansible.builtin.file:
+        path: /etc/apt/keyrings/docker.asc
+        state: absent
+
+    - name: Remove any existing Docker APT source list
+      ansible.builtin.file:
+        path: /etc/apt/sources.list.d/docker.list
+        state: absent
+
+    - name: Install required system packages
+      ansible.builtin.apt:
+        name:
+          - python3-pip
+          - python3-requests
+          - ca-certificates
+          - curl
+          - gnupg
+          - lsb-release
+        state: present
+        update_cache: true
+
+    - name: Download and install Docker GPG key (Bookworm fix)
+      ansible.builtin.shell: |
+        curl -fsSL https://download.docker.com/linux/debian/gpg | gpg --dearmor -o /usr/share/keyrings/docker-archive-keyring.gpg
+      args:
+        creates: /usr/share/keyrings/docker-archive-keyring.gpg
+
+    - name: Add Docker apt repository (trusting Docker keyring directly)
+      ansible.builtin.apt_repository:
+        repo: >
+          deb [arch=amd64 signed-by=/usr/share/keyrings/docker-archive-keyring.gpg]
+          https://download.docker.com/linux/debian bookworm stable
+        state: present
+        filename: docker
+        update_cache: true
+
+    - name: Install Docker and Docker Compose
+      ansible.builtin.apt:
+        name:
+          - docker-ce
+          - docker-ce-cli
+          - containerd.io
+          - docker-buildx-plugin
+          - docker-compose-plugin
+        state: present
+        update_cache: false
+
+    - name: Create Docker network for mail stack
+      community.docker.docker_network:
+        name: mailnet
+        state: present
+
+    - name: Setup Docker Mailserver container
+      community.docker.docker_container:
+        name: mailserver
+        image: mailserver/docker-mailserver:latest
+        state: started
+        restart: true
+        restart_policy: unless-stopped
+        pull: true
+        recreate: true
+        hostname: "{{ mailserver_hostname }}"
+        domainname: "{{ mailserver_domain }}"
+        env:
+          ENABLE_SPAMASSASSIN: "0"
+          ENABLE_CLAMAV: "0"
+          ENABLE_FAIL2BAN: "0"
+          ONE_DIR: "1"
+          POSTFIX_INET_PROTOCOLS: "all"
+        networks:
+          - name: mailnet
+        ports:
+          - "25:25"
+          - "143:143"
+          - "465:465"
+          - "587:587"
+          - "993:993"
+        volumes:
+          - maildata:/var/mail
+          - mailstate:/var/mail-state
+          - maillogs:/var/log/mail
+          - /etc/localtime:/etc/localtime:ro
+          - /opt/mailserver/config:/tmp/docker-mailserver
+        capabilities:
+          - NET_ADMIN
+
+    - name: Setup Roundcube Webmail
+      community.docker.docker_container:
+        name: roundcube
+        image: roundcube/roundcubemail:latest
+        state: started
+        restart: true
+        restart_policy: unless-stopped
+        pull: true
+        recreate: true
+        env:
+          ROUNDCUBEMAIL_DEFAULT_HOST: "mailserver"
+          ROUNDCUBEMAIL_SMTP_SERVER: "mailserver"
+        networks:
+          - name: mailnet
+        ports:
+          - "80:80"
+        volumes:
+          - roundcube-data:/var/www/html
+
